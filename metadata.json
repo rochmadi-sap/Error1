@@ -1,0 +1,11 @@
+{
+  "name": "Hadirku Demo — Sistem Absensi Karyawan \u0026 Kehadiran Event",
+  "description": "Aplikasi presensi karyawan berbasis foto selfie, validasi radius GPS , tingkat toleransi, jabatan, dan pemantauan keberadaan peristiwa.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,826 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Security Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+        ) ||
+        request.auth.token.email == 'rochmadi.sap@gmail.com'
+      );
+    }
+
+    function hasUserLink() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/user_links/$(request.auth.uid));
+    }
+
+    function userLink() {
+      return get(/databases/$(database)/documents/user_links/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return isAdmin() || (hasUserLink() && userLink().statusAkun == 'Aktif');
+    }
+
+    function callerEmployeeId() {
+      return hasUserLink() ? userLink().userId : '';
+    }
+
+    function callerRole() {
+      return hasUserLink() ? userLink().role : '';
+    }
+
+    function isGpsAdmin() {
+      return isAdmin() || (
+        hasUserLink() &&
+        userLink().statusAkun == 'Aktif' &&
+        userLink().role == 'gps_admin'
+      );
+    }
+
+    function isEventAdmin() {
+      return isAdmin() || (
+        hasUserLink() &&
+        userLink().statusAkun == 'Aktif' &&
+        (userLink().role == 'admin_event' || userLink().get('isAdminEvent', false) == true)
+      );
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidSystemStatus(data) {
+      return data.keys().hasAll(['initialized', 'adminCount', 'updatedAt'])
+        && data.keys().hasOnly(['initialized', 'adminCount', 'updatedAt'])
+        && data.initialized is bool
+        && data.adminCount is number
+        && data.adminCount >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['movingIntervalSec', 'stationaryIntervalSec', 'distanceThresholdMeters', 'updatedAt'])
+        && data.keys().hasOnly(['movingIntervalSec', 'stationaryIntervalSec', 'distanceThresholdMeters', 'updatedAt'])
+        && data.movingIntervalSec is number && data.movingIntervalSec >= 10 && data.movingIntervalSec <= 300
+        && data.stationaryIntervalSec is number && data.stationaryIntervalSec >= 60 && data.stationaryIntervalSec <= 600
+        && data.distanceThresholdMeters is number && data.distanceThresholdMeters >= 5 && data.distanceThresholdMeters <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRoleGrant(data) {
+      return data.keys().hasAll(['uid', 'email', 'adminId', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'adminId', 'role', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 160
+        && isValidId(data.adminId)
+        && data.role in ['admin', 'gps_admin']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserLink(data) {
+      return data.keys().hasAll(['uid', 'userType', 'userId', 'role', 'statusAkun', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userType', 'userId', 'role', 'isAdminEvent', 'managerId', 'statusAkun', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.userType in ['admin', 'employee']
+        && isValidId(data.userId)
+        && data.role in ['admin', 'admin_event', 'manager', 'employee', 'gps_admin']
+        && data.statusAkun in ['Aktif', 'Nonaktif']
+        && (!('isAdminEvent' in data) || data.isAdminEvent is bool)
+        && (!('managerId' in data) || (data.managerId is string && data.managerId.size() <= 64))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoginBinding(data) {
+      return data.keys().hasAll(['lookupKey', 'userType', 'targetId', 'salt', 'passHash', 'claimedUid', 'updatedAt'])
+        && data.keys().hasOnly(['lookupKey', 'userType', 'targetId', 'salt', 'passHash', 'claimedUid', 'updatedAt'])
+        && isValidId(data.lookupKey)
+        && data.userType in ['admin', 'employee']
+        && isValidId(data.targetId)
+        && data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64
+        && data.passHash is string && data.passHash.size() >= 32 && data.passHash.size() <= 128
+        && data.claimedUid is string && data.claimedUid.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['id', 'username', 'nama', 'jabatan', 'email', 'status_akun', 'role', 'monitored_group_ids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'username', 'nama', 'jabatan', 'email', 'status_akun', 'role', 'monitored_group_ids', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 80
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120
+        && data.jabatan is string && data.jabatan.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.status_akun in ['Aktif', 'Nonaktif']
+        && data.role in ['admin', 'gps_admin']
+        && data.monitored_group_ids is list && data.monitored_group_ids.size() <= 100
+        && (data.monitored_group_ids.size() == 0 || data.monitored_group_ids[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeeDirectory(data) {
+      return data.keys().hasAll(['id_karyawan', 'nama', 'jabatan', 'departemen', 'level_id', 'allowed_location_ids', 'is_admin_event', 'base_role', 'status_akun', 'is_gps_tracked', 'monitored_group_ids', 'work_type', 'updatedAt'])
+        && data.keys().hasOnly(['id_karyawan', 'uid', 'nama', 'jabatan', 'departemen', 'level_id', 'manager_id', 'allowed_location_ids', 'is_admin_event', 'base_role', 'status_akun', 'is_gps_tracked', 'monitored_group_ids', 'work_type', 'allowed_shift_ids', 'profile_mode', 'avatar_url', 'updatedAt'])
+        && isValidId(data.id_karyawan)
+        && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120
+        && data.jabatan is string && data.jabatan.size() <= 120
+        && data.departemen is string && data.departemen.size() <= 120
+        && data.level_id is string && data.level_id.size() <= 64
+        && (!('manager_id' in data) || (data.manager_id is string && data.manager_id.size() <= 64))
+        && data.allowed_location_ids is list && data.allowed_location_ids.size() <= 100
+        && (data.allowed_location_ids.size() == 0 || data.allowed_location_ids[0] is string)
+        && data.is_admin_event is bool
+        && data.base_role in ['admin', 'admin_event', 'manager', 'employee', 'gps_admin']
+        && data.status_akun in ['Aktif', 'Nonaktif']
+        && data.is_gps_tracked is bool
+        && data.monitored_group_ids is list && data.monitored_group_ids.size() <= 100
+        && (data.monitored_group_ids.size() == 0 || data.monitored_group_ids[0] is string)
+        && data.work_type in ['daily', 'shift']
+        && (!('allowed_shift_ids' in data) || (data.allowed_shift_ids is list && data.allowed_shift_ids.size() <= 50 && (data.allowed_shift_ids.size() == 0 || data.allowed_shift_ids[0] is string)))
+        && (!('profile_mode' in data) || (data.profile_mode is string && data.profile_mode == 'regular'))
+        && (!('avatar_url' in data) || (data.avatar_url is string && data.avatar_url.size() <= 250000))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeePrivate(data) {
+      return data.keys().hasAll(['id_karyawan', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['id_karyawan', 'uid', 'email', 'no_hp', 'updatedAt'])
+        && isValidId(data.id_karyawan)
+        && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('no_hp' in data) || (data.no_hp is string && data.no_hp.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLevel(data) {
+      return data.keys().hasAll(['id', 'nama_level', 'toleransi_menit', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nama_level', 'toleransi_menit', 'updatedAt'])
+        && isValidId(data.id)
+        && data.nama_level is string && data.nama_level.size() >= 1 && data.nama_level.size() <= 100
+        && data.toleransi_menit is number && data.toleransi_menit >= 0 && data.toleransi_menit <= 240
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocation(data) {
+      return data.keys().hasAll(['id', 'nama_lokasi', 'alamat', 'latitude', 'longitude', 'radius_meter', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nama_lokasi', 'alamat', 'latitude', 'longitude', 'radius_meter', 'updatedAt'])
+        && isValidId(data.id)
+        && data.nama_lokasi is string && data.nama_lokasi.size() >= 1 && data.nama_lokasi.size() <= 140
+        && data.alamat is string && data.alamat.size() <= 300
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.radius_meter is number && data.radius_meter >= 0 && data.radius_meter <= 50000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShift(data) {
+      return data.keys().hasAll(['id', 'nama_shift', 'jam_masuk', 'jam_keluar', 'lintas_hari', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nama_shift', 'jam_masuk', 'jam_keluar', 'lintas_hari', 'keterangan', 'updatedAt'])
+        && isValidId(data.id)
+        && data.nama_shift is string && data.nama_shift.size() >= 1 && data.nama_shift.size() <= 120
+        && data.jam_masuk is string && data.jam_masuk.size() <= 10
+        && data.jam_keluar is string && data.jam_keluar.size() <= 10
+        && data.lintas_hari is bool
+        && (!('keterangan' in data) || (data.keterangan is string && data.keterangan.size() <= 300))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasAll(['employee_id', 'nama_pola', 'tipe', 'jam_masuk_default', 'jam_pulang_default', 'per_hari', 'updatedAt'])
+        && data.keys().hasOnly(['employee_id', 'manager_id', 'nama_pola', 'tipe', 'jam_masuk_default', 'jam_pulang_default', 'per_hari', 'updatedAt'])
+        && isValidId(data.employee_id)
+        && (!('manager_id' in data) || (data.manager_id is string && data.manager_id.size() <= 64))
+        && data.nama_pola is string && data.nama_pola.size() <= 120
+        && data.tipe in ['harian', 'shift']
+        && data.jam_masuk_default is string && data.jam_masuk_default.size() <= 10
+        && data.jam_pulang_default is string && data.jam_pulang_default.size() <= 10
+        && data.per_hari is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegularAttendance(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'employee_id', 'tanggal', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'employee_id', 'manager_id', 'tanggal', 'profile_mode',
+          'attendance_status', 'work_type', 'shift_id', 'nama_shift',
+          'jam_masuk_jadwal', 'jam_pulang_jadwal', 'lintas_hari',
+          'is_dinas_luar', 'dinas_luar_note', 'dinas_luar_location_label',
+          'dinas_luar_verified', 'dinas_luar_verified_by', 'dinas_luar_verified_at',
+          'leave_note', 'check_in_time', 'check_in_iso', 'check_in_photo',
+          'check_in_lat', 'check_in_lng', 'check_in_location_name',
+          'check_in_distance_m', 'check_in_radius_status', 'check_in_time_status',
+          'check_out_time', 'check_out_iso', 'check_out_photo',
+          'check_out_lat', 'check_out_lng', 'check_out_location_name',
+          'check_out_distance_m', 'check_out_radius_status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidId(data.employee_id)
+        && (!('manager_id' in data) || (data.manager_id is string && data.manager_id.size() <= 64))
+        && data.tanggal is string && data.tanggal.size() <= 16
+        && (!('profile_mode' in data) || (data.profile_mode is string && data.profile_mode == 'regular'))
+        && (!('attendance_status' in data) || (data.attendance_status is string && data.attendance_status.size() <= 32))
+        && (!('work_type' in data) || data.work_type in ['daily', 'shift'])
+        && (!('shift_id' in data) || (data.shift_id is string && data.shift_id.size() <= 64))
+        && (!('nama_shift' in data) || (data.nama_shift is string && data.nama_shift.size() <= 120))
+        && (!('jam_masuk_jadwal' in data) || (data.jam_masuk_jadwal is string && data.jam_masuk_jadwal.size() <= 10))
+        && (!('jam_pulang_jadwal' in data) || (data.jam_pulang_jadwal is string && data.jam_pulang_jadwal.size() <= 10))
+        && (!('lintas_hari' in data) || data.lintas_hari is bool)
+        && (!('is_dinas_luar' in data) || data.is_dinas_luar is bool)
+        && (!('dinas_luar_note' in data) || (data.dinas_luar_note is string && data.dinas_luar_note.size() <= 500))
+        && (!('dinas_luar_location_label' in data) || (data.dinas_luar_location_label is string && data.dinas_luar_location_label.size() <= 200))
+        && (!('dinas_luar_verified' in data) || data.dinas_luar_verified is bool)
+        && (!('dinas_luar_verified_by' in data) || (data.dinas_luar_verified_by is string && data.dinas_luar_verified_by.size() <= 120))
+        && (!('dinas_luar_verified_at' in data) || (data.dinas_luar_verified_at is string && data.dinas_luar_verified_at.size() <= 32))
+        && (!('leave_note' in data) || (data.leave_note is string && data.leave_note.size() <= 500))
+        && (!('check_in_time' in data) || (data.check_in_time is string && data.check_in_time.size() <= 16))
+        && (!('check_in_iso' in data) || (data.check_in_iso is string && data.check_in_iso.size() <= 40))
+        && (!('check_in_photo' in data) || (data.check_in_photo is string && data.check_in_photo.size() <= 250000))
+        && (!('check_in_lat' in data) || data.check_in_lat is number)
+        && (!('check_in_lng' in data) || data.check_in_lng is number)
+        && (!('check_in_location_name' in data) || (data.check_in_location_name is string && data.check_in_location_name.size() <= 200))
+        && (!('check_in_distance_m' in data) || data.check_in_distance_m is number)
+        && (!('check_in_radius_status' in data) || (data.check_in_radius_status is string && data.check_in_radius_status.size() <= 32))
+        && (!('check_in_time_status' in data) || (data.check_in_time_status is string && data.check_in_time_status.size() <= 64))
+        && (!('check_out_time' in data) || (data.check_out_time is string && data.check_out_time.size() <= 16))
+        && (!('check_out_iso' in data) || (data.check_out_iso is string && data.check_out_iso.size() <= 40))
+        && (!('check_out_photo' in data) || (data.check_out_photo is string && data.check_out_photo.size() <= 250000))
+        && (!('check_out_lat' in data) || data.check_out_lat is number)
+        && (!('check_out_lng' in data) || data.check_out_lng is number)
+        && (!('check_out_location_name' in data) || (data.check_out_location_name is string && data.check_out_location_name.size() <= 200))
+        && (!('check_out_distance_m' in data) || data.check_out_distance_m is number)
+        && (!('check_out_radius_status' in data) || (data.check_out_radius_status is string && data.check_out_radius_status.size() <= 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['id', 'nama_event', 'deskripsi', 'tanggal', 'jam_mulai', 'jam_selesai', 'nama_lokasi_event', 'latitude', 'longitude', 'radius_meter', 'toleransi_menit', 'status_event', 'participant_ids', 'created_by', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nama_event', 'deskripsi', 'tanggal', 'jam_mulai', 'jam_selesai', 'nama_lokasi_event', 'latitude', 'longitude', 'radius_meter', 'toleransi_menit', 'status_event', 'participant_ids', 'created_by', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.nama_event is string && data.nama_event.size() >= 1 && data.nama_event.size() <= 160
+        && data.deskripsi is string && data.deskripsi.size() <= 1000
+        && data.tanggal is string && data.tanggal.size() <= 16
+        && data.jam_mulai is string && data.jam_mulai.size() <= 10
+        && data.jam_selesai is string && data.jam_selesai.size() <= 10
+        && data.nama_lokasi_event is string && data.nama_lokasi_event.size() <= 200
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.radius_meter is number && data.radius_meter >= 0 && data.radius_meter <= 50000
+        && data.toleransi_menit is number && data.toleransi_menit >= 0 && data.toleransi_menit <= 240
+        && data.status_event in ['Aktif', 'Selesai']
+        && data.participant_ids is list && data.participant_ids.size() <= 500
+        && (data.participant_ids.size() == 0 || data.participant_ids[0] is string)
+        && data.created_by is string && data.created_by.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEventAttendance(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'event_id', 'employee_id', 'tanggal', 'check_in_time', 'check_in_iso', 'photo', 'lat', 'lng', 'distance_m', 'radius_status', 'time_status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'event_id', 'employee_id', 'tanggal', 'check_in_time', 'check_in_iso', 'photo', 'lat', 'lng', 'distance_m', 'radius_status', 'time_status', 'createdAt'])
+        && isValidId(data.id)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidId(data.event_id)
+        && isValidId(data.employee_id)
+        && data.tanggal is string && data.tanggal.size() <= 16
+        && data.check_in_time is string && data.check_in_time.size() <= 16
+        && data.check_in_iso is string && data.check_in_iso.size() <= 40
+        && data.photo is string && data.photo.size() <= 250000
+        && data.lat is number && data.lng is number && data.distance_m is number
+        && data.radius_status is string && data.radius_status.size() <= 32
+        && data.time_status is string && data.time_status.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFieldReport(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'employee_id', 'kategori', 'title', 'description', 'photo', 'lat', 'lng', 'tanggal', 'waktu', 'created_iso', 'status', 'resolution_status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'employee_id', 'manager_id', 'recipient_ids', 'kategori',
+          'title', 'description', 'photo', 'photos', 'lat', 'lng', 'tanggal', 'waktu',
+          'created_iso', 'status', 'resolution_status', 'status_updated_by',
+          'status_updated_at', 'manager_note', 'reviewed_at', 'replies', 'read_by_ids',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidId(data.employee_id)
+        && (!('manager_id' in data) || (data.manager_id is string && data.manager_id.size() <= 64))
+        && (!('recipient_ids' in data) || (data.recipient_ids is list && data.recipient_ids.size() <= 100 && (data.recipient_ids.size() == 0 || data.recipient_ids[0] is string)))
+        && data.kategori is string && data.kategori.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 2000
+        && data.photo is string && data.photo.size() <= 250000
+        && (!('photos' in data) || (data.photos is list && data.photos.size() <= 3 && (data.photos.size() == 0 || data.photos[0] is string)))
+        && data.lat is number && data.lng is number
+        && data.tanggal is string && data.tanggal.size() <= 16
+        && data.waktu is string && data.waktu.size() <= 16
+        && data.created_iso is string && data.created_iso.size() <= 40
+        && data.status in ['Belum Dibaca', 'Sudah Ditinjau']
+        && data.resolution_status in ['Terbuka', 'Sedang Diproses', 'Selesai']
+        && (!('status_updated_by' in data) || (data.status_updated_by is string && data.status_updated_by.size() <= 120))
+        && (!('status_updated_at' in data) || (data.status_updated_at is string && data.status_updated_at.size() <= 40))
+        && (!('manager_note' in data) || (data.manager_note is string && data.manager_note.size() <= 1000))
+        && (!('reviewed_at' in data) || (data.reviewed_at is string && data.reviewed_at.size() <= 40))
+        && (!('replies' in data) || (data.replies is list && data.replies.size() <= 200 && (data.replies.size() == 0 || data.replies[0] is map)))
+        && (!('read_by_ids' in data) || (data.read_by_ids is list && data.read_by_ids.size() <= 200 && (data.read_by_ids.size() == 0 || data.read_by_ids[0] is string)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrackingGroup(data) {
+      return data.keys().hasAll(['id', 'nama_group', 'deskripsi', 'tipe_konteks', 'member_ids', 'schedule_windows', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nama_group', 'deskripsi', 'tipe_konteks', 'event_id', 'member_ids', 'schedule_windows', 'updatedAt'])
+        && isValidId(data.id)
+        && data.nama_group is string && data.nama_group.size() >= 1 && data.nama_group.size() <= 140
+        && data.deskripsi is string && data.deskripsi.size() <= 500
+        && data.tipe_konteks in ['attendance', 'event']
+        && (!('event_id' in data) || (data.event_id is string && data.event_id.size() <= 80))
+        && data.member_ids is list && data.member_ids.size() <= 500
+        && (data.member_ids.size() == 0 || data.member_ids[0] is string)
+        && data.schedule_windows is list && data.schedule_windows.size() <= 20
+        && (data.schedule_windows.size() == 0 || data.schedule_windows[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGpsTrackPoint(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'employee_id', 'latitude', 'longitude', 'accuracy', 'tanggal', 'waktu', 'timestamp', 'source', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'employee_id', 'manager_id', 'latitude', 'longitude', 'accuracy', 'tanggal', 'waktu', 'timestamp', 'source', 'event_id', 'out_of_schedule', 'schedule_label', 'createdAt'])
+        && isValidId(data.id)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidId(data.employee_id)
+        && (!('manager_id' in data) || (data.manager_id is string && data.manager_id.size() <= 64))
+        && data.latitude is number && data.longitude is number && data.accuracy is number
+        && data.tanggal is string && data.tanggal.size() <= 16
+        && data.waktu is string && data.waktu.size() <= 16
+        && data.timestamp is string && data.timestamp.size() <= 40
+        && data.source in ['attendance', 'event']
+        && (!('event_id' in data) || (data.event_id is string && data.event_id.size() <= 80))
+        && (!('out_of_schedule' in data) || data.out_of_schedule is bool)
+        && (!('schedule_label' in data) || (data.schedule_label is string && data.schedule_label.size() <= 32))
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- Collection Rules ----------
+
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /system/{docId} {
+      allow get: if docId == 'status' || (docId == 'config' && isActiveMember());
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(docId) && (
+        (docId == 'status' && isValidSystemStatus(incoming()) && incoming().updatedAt == request.time && (!exists(/databases/$(database)/documents/system/status) || isAdmin())) ||
+        (docId == 'config' && isValidSystemConfig(incoming()) && incoming().updatedAt == request.time && (isAdmin() || (!exists(/databases/$(database)/documents/system/status) && existsAfter(/databases/$(database)/documents/system/status))))
+      );
+      allow update: if isVerifiedUser() && isValidId(docId) && (
+        (docId == 'status' && isAdmin() && isValidSystemStatus(incoming()) && incoming().updatedAt == request.time) ||
+        (docId == 'config' && isGpsAdmin() && isValidSystemConfig(incoming()) && incoming().updatedAt == request.time)
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(uid) && isValidAdminRoleGrant(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().role == 'admin'
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          request.auth.token.email == 'rochmadi.sap@gmail.com' ||
+          (!exists(/databases/$(database)/documents/system/status) && existsAfter(/databases/$(database)/documents/system/status)) ||
+          (
+            exists(/databases/$(database)/documents/admin_users/$(incoming().adminId)) &&
+            get(/databases/$(database)/documents/admin_users/$(incoming().adminId)).data.email == request.auth.token.email &&
+            get(/databases/$(database)/documents/admin_users/$(incoming().adminId)).data.role == 'admin' &&
+            get(/databases/$(database)/documents/admin_users/$(incoming().adminId)).data.status_akun == 'Aktif'
+          )
+        );
+      allow update, delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /user_links/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isVerifiedUser() && isValidId(uid) && isValidUserLink(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            uid == request.auth.uid &&
+            incoming().uid == request.auth.uid &&
+            (
+              (incoming().userType == 'admin' && incoming().role == 'admin' && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))) ||
+              (
+                incoming().userType == 'admin' &&
+                incoming().role == 'gps_admin' &&
+                exists(/databases/$(database)/documents/admin_users/$(incoming().userId)) &&
+                get(/databases/$(database)/documents/admin_users/$(incoming().userId)).data.status_akun == 'Aktif' &&
+                get(/databases/$(database)/documents/admin_users/$(incoming().userId)).data.role == 'gps_admin' &&
+                (
+                  get(/databases/$(database)/documents/admin_users/$(incoming().userId)).data.get('uid', '') == request.auth.uid ||
+                  get(/databases/$(database)/documents/admin_users/$(incoming().userId)).data.get('uid', '') == '' ||
+                  get(/databases/$(database)/documents/admin_users/$(incoming().userId)).data.email == request.auth.token.email
+                )
+              ) ||
+              (
+                incoming().userType == 'employee' &&
+                exists(/databases/$(database)/documents/employees/$(incoming().userId)) &&
+                get(/databases/$(database)/documents/employees/$(incoming().userId)).data.status_akun == 'Aktif' &&
+                (
+                  incoming().role == get(/databases/$(database)/documents/employees/$(incoming().userId)).data.base_role ||
+                  (incoming().role == 'admin_event' && get(/databases/$(database)/documents/employees/$(incoming().userId)).data.get('is_admin_event', false) == true)
+                ) &&
+                (
+                  get(/databases/$(database)/documents/employees/$(incoming().userId)).data.get('uid', '') == request.auth.uid ||
+                  get(/databases/$(database)/documents/employees/$(incoming().userId)).data.get('uid', '') == '' ||
+                  (
+                    exists(/databases/$(database)/documents/employees_private/$(incoming().userId)) &&
+                    get(/databases/$(database)/documents/employees_private/$(incoming().userId)).data.email == request.auth.token.email
+                  )
+                )
+              )
+            )
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(uid) && (isAdmin() || uid == request.auth.uid);
+    }
+
+    match /login_bindings/{lookupKey} {
+      allow get: if isVerifiedUser() && isValidId(lookupKey);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(lookupKey) && isValidLoginBinding(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (!exists(/databases/$(database)/documents/system/status) && existsAfter(/databases/$(database)/documents/system/status))
+        );
+      allow update: if isVerifiedUser() && isValidId(lookupKey) && isValidLoginBinding(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().claimedUid == '' &&
+            incoming().claimedUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(lookupKey);
+    }
+
+    match /admin_users/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (
+        isAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid ||
+        resource.data.email == request.auth.token.email
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid ||
+        resource.data.email == request.auth.token.email
+      );
+      allow create: if isVerifiedUser() && isValidId(adminId) && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (!exists(/databases/$(database)/documents/system/status) && existsAfter(/databases/$(database)/documents/system/status))
+        );
+      allow update: if isVerifiedUser() && isValidId(adminId) && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().email == request.auth.token.email &&
+            incoming().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    match /employees/{employeeId} {
+      allow get: if isVerifiedUser() && isValidId(employeeId) && (
+        isActiveMember() ||
+        resource.data.status_akun == 'Aktif' ||
+        resource.data.get('uid', '') == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        isGpsAdmin() ||
+        isEventAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid ||
+        resource.data.get('manager_id', '') == callerEmployeeId() ||
+        resource.data.status_akun == 'Aktif'
+      );
+      allow create: if isAdmin() && isValidId(employeeId) && isValidEmployeeDirectory(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(employeeId) && isValidEmployeeDirectory(incoming())
+        && incoming().id_karyawan == existing().id_karyawan
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (isGpsAdmin() || isEventAdmin()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['is_gps_tracked', 'monitored_group_ids', 'updatedAt'])
+          ) ||
+          (
+            (existing().get('uid', '') == '' || existing().get('uid', '') == request.auth.uid) &&
+            incoming().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(employeeId);
+    }
+
+    match /employees_private/{employeeId} {
+      allow get: if isVerifiedUser() && isValidId(employeeId) && (
+        isAdmin() ||
+        (isActiveMember() && employeeId == callerEmployeeId()) ||
+        resource.data.get('uid', '') == request.auth.uid ||
+        resource.data.email == request.auth.token.email
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid ||
+        resource.data.email == request.auth.token.email
+      );
+      allow create: if isAdmin() && isValidId(employeeId) && isValidEmployeePrivate(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(employeeId) && isValidEmployeePrivate(incoming())
+        && incoming().id_karyawan == existing().id_karyawan
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (existing().get('uid', '') == '' || existing().get('uid', '') == request.auth.uid || existing().email == request.auth.token.email) &&
+            incoming().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(employeeId);
+    }
+
+    match /levels/{levelId} {
+      allow get: if isVerifiedUser() && isValidId(levelId) && isActiveMember();
+      allow list: if isVerifiedUser() && isActiveMember();
+      allow create, update: if isAdmin() && isValidId(levelId) && isValidLevel(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(levelId);
+    }
+
+    match /locations/{locationId} {
+      allow get: if isVerifiedUser() && isValidId(locationId) && isActiveMember();
+      allow list: if isVerifiedUser() && isActiveMember();
+      allow create, update: if isAdmin() && isValidId(locationId) && isValidLocation(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(locationId);
+    }
+
+    match /shifts/{shiftId} {
+      allow get: if isVerifiedUser() && isValidId(shiftId) && isActiveMember();
+      allow list: if isVerifiedUser() && isActiveMember();
+      allow create, update: if isAdmin() && isValidId(shiftId) && isValidShift(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(shiftId);
+    }
+
+    match /schedules/{employeeId} {
+      allow get: if isVerifiedUser() && isValidId(employeeId) && (
+        isAdmin() ||
+        resource.data.employee_id == callerEmployeeId() ||
+        (callerRole() == 'manager' && resource.data.get('manager_id', '') == callerEmployeeId())
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        resource.data.employee_id == callerEmployeeId() ||
+        (callerRole() == 'manager' && resource.data.manager_id == callerEmployeeId())
+      );
+      allow create, update: if isAdmin() && isValidId(employeeId) && isValidSchedule(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(employeeId);
+    }
+
+    match /regular_attendances/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && (
+        isAdmin() ||
+        isGpsAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId() ||
+        (callerRole() == 'manager' && resource.data.get('manager_id', '') == callerEmployeeId())
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        isGpsAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId() ||
+        (callerRole() == 'manager' && resource.data.manager_id == callerEmployeeId())
+      );
+      allow create: if isVerifiedUser() && isValidId(recordId) && isValidRegularAttendance(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isActiveMember() &&
+            incoming().ownerUid == request.auth.uid &&
+            (incoming().employee_id == callerEmployeeId() || callerRole() == 'manager')
+          )
+        );
+      allow update: if isVerifiedUser() && isValidId(recordId) && isValidRegularAttendance(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().employee_id == existing().employee_id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (existing().ownerUid == request.auth.uid || (isActiveMember() && existing().employee_id == callerEmployeeId())) &&
+            !('check_out_time' in existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'check_out_time', 'check_out_iso', 'check_out_photo',
+              'check_out_lat', 'check_out_lng', 'check_out_location_name',
+              'check_out_distance_m', 'check_out_radius_status', 'updatedAt'
+            ])
+          ) ||
+          (
+            callerRole() == 'manager' &&
+            existing().get('manager_id', '') == callerEmployeeId() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'dinas_luar_verified', 'dinas_luar_verified_by', 'dinas_luar_verified_at', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    match /events/{eventId} {
+      allow get: if isVerifiedUser() && isValidId(eventId) && isActiveMember();
+      allow list: if isVerifiedUser() && isActiveMember();
+      allow create: if isEventAdmin() && isValidId(eventId) && isValidEvent(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEventAdmin() && isValidId(eventId) && isValidEvent(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isEventAdmin() && isValidId(eventId);
+    }
+
+    match /event_attendances/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && (
+        isAdmin() ||
+        isEventAdmin() ||
+        isGpsAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId()
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        isEventAdmin() ||
+        isGpsAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId()
+      );
+      allow create: if isVerifiedUser() && isValidId(recordId) && isValidEventAttendance(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isActiveMember() &&
+            incoming().ownerUid == request.auth.uid &&
+            incoming().employee_id == callerEmployeeId()
+          )
+        );
+      allow update, delete: if (isAdmin() || isEventAdmin()) && isValidId(recordId);
+    }
+
+    match /field_reports/{reportId} {
+      allow get: if isVerifiedUser() && isValidId(reportId) && (
+        isAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId() ||
+        resource.data.get('manager_id', '') == callerEmployeeId() ||
+        callerEmployeeId() in resource.data.get('recipient_ids', [])
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId() ||
+        resource.data.manager_id == callerEmployeeId() ||
+        callerEmployeeId() in resource.data.recipient_ids
+      );
+      allow create: if isVerifiedUser() && isValidId(reportId) && isValidFieldReport(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isActiveMember() &&
+            incoming().ownerUid == request.auth.uid &&
+            incoming().employee_id == callerEmployeeId()
+          )
+        );
+      allow update: if isVerifiedUser() && isValidId(reportId) && isValidFieldReport(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().employee_id == existing().employee_id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (
+              existing().employee_id == callerEmployeeId() ||
+              existing().get('manager_id', '') == callerEmployeeId() ||
+              callerEmployeeId() in existing().get('recipient_ids', [])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'replies', 'read_by_ids', 'status', 'reviewed_at', 'manager_note', 'updatedAt'
+            ])
+          ) ||
+          (
+            (
+              existing().get('manager_id', '') == callerEmployeeId() ||
+              callerEmployeeId() in existing().get('recipient_ids', [])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'resolution_status', 'status_updated_by', 'status_updated_at',
+              'status', 'reviewed_at', 'replies', 'read_by_ids', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /tracking_groups/{groupId} {
+      allow get: if isVerifiedUser() && isValidId(groupId) && isActiveMember();
+      allow list: if isVerifiedUser() && isActiveMember();
+      allow create, update: if (isGpsAdmin() || isEventAdmin()) && isValidId(groupId) && isValidTrackingGroup(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if (isGpsAdmin() || isEventAdmin()) && isValidId(groupId);
+    }
+
+    match /gps_tracks/{pointId} {
+      allow get: if isVerifiedUser() && isValidId(pointId) && (
+        isAdmin() ||
+        isGpsAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId() ||
+        (callerRole() == 'manager' && resource.data.get('manager_id', '') == callerEmployeeId())
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        isGpsAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.employee_id == callerEmployeeId() ||
+        (callerRole() == 'manager' && resource.data.manager_id == callerEmployeeId())
+      );
+      allow create: if isVerifiedUser() && isValidId(pointId) && isValidGpsTrackPoint(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isActiveMember() &&
+            incoming().ownerUid == request.auth.uid &&
+            incoming().employee_id == callerEmployeeId()
+          )
+        );
+      allow update, delete: if isAdmin() && isValidId(pointId);
+    }
+  }
+}

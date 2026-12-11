@@ -1,0 +1,434 @@
+{
+  "entities": {
+    "SystemStatus": {
+      "title": "SystemStatus",
+      "description": "Non-PII system initialization flag indicating whether Master Admin setup is complete.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "adminCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["initialized", "adminCount", "updatedAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Adaptive GPS interval and distance threshold configuration.",
+      "type": "object",
+      "properties": {
+        "movingIntervalSec": { "type": "number" },
+        "stationaryIntervalSec": { "type": "number" },
+        "distanceThresholdMeters": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["movingIntervalSec", "stationaryIntervalSec", "distanceThresholdMeters", "updatedAt"]
+    },
+    "AdminRoleGrant": {
+      "title": "AdminRoleGrant",
+      "description": "Trusted Firebase UID to admin privilege mapping.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "adminId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin", "gps_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "adminId", "role", "createdAt"]
+    },
+    "UserLink": {
+      "title": "UserLink",
+      "description": "Verified mapping from Firebase Auth UID to an active HadirKu account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userType": { "type": "string", "enum": ["admin", "employee"] },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin", "admin_event", "manager", "employee", "gps_admin"] },
+        "isAdminEvent": { "type": "boolean" },
+        "managerId": { "type": "string", "maxLength": 64 },
+        "statusAkun": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "userType", "userId", "role", "statusAkun", "updatedAt"]
+    },
+    "LoginBinding": {
+      "title": "LoginBinding",
+      "description": "Non-PII credential lookup binding keyed by SHA-256 hash of identifier.",
+      "type": "object",
+      "properties": {
+        "lookupKey": { "type": "string", "minLength": 32, "maxLength": 128, "pattern": "^[a-f0-9]+$" },
+        "userType": { "type": "string", "enum": ["admin", "employee"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "salt": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "passHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lookupKey", "userType", "targetId", "salt", "passHash", "claimedUid", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Admin account record (passwordless).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "jabatan": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "status_akun": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
+        "role": { "type": "string", "enum": ["admin", "gps_admin"] },
+        "monitored_group_ids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "username", "nama", "jabatan", "email", "status_akun", "role", "monitored_group_ids", "createdAt", "updatedAt"]
+    },
+    "EmployeeDirectory": {
+      "title": "EmployeeDirectory",
+      "description": "Operational employee directory without PII.",
+      "type": "object",
+      "properties": {
+        "id_karyawan": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "jabatan": { "type": "string", "maxLength": 120 },
+        "departemen": { "type": "string", "maxLength": 120 },
+        "level_id": { "type": "string", "maxLength": 64 },
+        "manager_id": { "type": "string", "maxLength": 64 },
+        "allowed_location_ids": { "type": "array" },
+        "is_admin_event": { "type": "boolean" },
+        "base_role": { "type": "string", "enum": ["admin", "admin_event", "manager", "employee", "gps_admin"] },
+        "status_akun": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
+        "is_gps_tracked": { "type": "boolean" },
+        "monitored_group_ids": { "type": "array" },
+        "work_type": { "type": "string", "enum": ["daily", "shift"] },
+        "allowed_shift_ids": { "type": "array" },
+        "profile_mode": { "type": "string", "enum": ["regular"] },
+        "avatar_url": { "type": "string", "maxLength": 250000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id_karyawan", "nama", "jabatan", "departemen", "level_id", "allowed_location_ids", "is_admin_event", "base_role", "status_akun", "is_gps_tracked", "monitored_group_ids", "work_type", "updatedAt"]
+    },
+    "EmployeePrivateInfo": {
+      "title": "EmployeePrivateInfo",
+      "description": "Isolated employee PII (email and phone number).",
+      "type": "object",
+      "properties": {
+        "id_karyawan": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "no_hp": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id_karyawan", "email", "updatedAt"]
+    },
+    "EmployeeLevel": {
+      "title": "EmployeeLevel",
+      "description": "Job level and late tolerance configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama_level": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toleransi_menit": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama_level", "toleransi_menit", "updatedAt"]
+    },
+    "LocationPoint": {
+      "title": "LocationPoint",
+      "description": "Geofence attendance location coordinates and radius.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama_lokasi": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "alamat": { "type": "string", "maxLength": 300 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "radius_meter": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama_lokasi", "alamat", "latitude", "longitude", "radius_meter", "updatedAt"]
+    },
+    "ShiftDefinition": {
+      "title": "ShiftDefinition",
+      "description": "Company shift schedule definition including cross-day shifts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama_shift": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "jam_masuk": { "type": "string", "maxLength": 10 },
+        "jam_keluar": { "type": "string", "maxLength": 10 },
+        "lintas_hari": { "type": "boolean" },
+        "keterangan": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama_shift", "jam_masuk", "jam_keluar", "lintas_hari", "updatedAt"]
+    },
+    "EmployeeSchedule": {
+      "title": "EmployeeSchedule",
+      "description": "Per-employee work schedule and daily timetable.",
+      "type": "object",
+      "properties": {
+        "employee_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "manager_id": { "type": "string", "maxLength": 64 },
+        "nama_pola": { "type": "string", "maxLength": 120 },
+        "tipe": { "type": "string", "enum": ["harian", "shift"] },
+        "jam_masuk_default": { "type": "string", "maxLength": 10 },
+        "jam_pulang_default": { "type": "string", "maxLength": 10 },
+        "per_hari": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employee_id", "nama_pola", "tipe", "jam_masuk_default", "jam_pulang_default", "per_hari", "updatedAt"]
+    },
+    "RegularAttendanceRecord": {
+      "title": "RegularAttendanceRecord",
+      "description": "Daily check-in/check-out, leave, and dinas luar attendance log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employee_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "manager_id": { "type": "string", "maxLength": 64 },
+        "tanggal": { "type": "string", "maxLength": 16 },
+        "profile_mode": { "type": "string", "enum": ["regular"] },
+        "attendance_status": { "type": "string", "maxLength": 32 },
+        "work_type": { "type": "string", "enum": ["daily", "shift"] },
+        "shift_id": { "type": "string", "maxLength": 64 },
+        "nama_shift": { "type": "string", "maxLength": 120 },
+        "jam_masuk_jadwal": { "type": "string", "maxLength": 10 },
+        "jam_pulang_jadwal": { "type": "string", "maxLength": 10 },
+        "lintas_hari": { "type": "boolean" },
+        "is_dinas_luar": { "type": "boolean" },
+        "dinas_luar_note": { "type": "string", "maxLength": 500 },
+        "dinas_luar_location_label": { "type": "string", "maxLength": 200 },
+        "dinas_luar_verified": { "type": "boolean" },
+        "dinas_luar_verified_by": { "type": "string", "maxLength": 120 },
+        "dinas_luar_verified_at": { "type": "string", "maxLength": 32 },
+        "leave_note": { "type": "string", "maxLength": 500 },
+        "check_in_time": { "type": "string", "maxLength": 16 },
+        "check_in_iso": { "type": "string", "maxLength": 40 },
+        "check_in_photo": { "type": "string", "maxLength": 250000 },
+        "check_in_lat": { "type": "number" },
+        "check_in_lng": { "type": "number" },
+        "check_in_location_name": { "type": "string", "maxLength": 200 },
+        "check_in_distance_m": { "type": "number" },
+        "check_in_radius_status": { "type": "string", "maxLength": 32 },
+        "check_in_time_status": { "type": "string", "maxLength": 64 },
+        "check_out_time": { "type": "string", "maxLength": 16 },
+        "check_out_iso": { "type": "string", "maxLength": 40 },
+        "check_out_photo": { "type": "string", "maxLength": 250000 },
+        "check_out_lat": { "type": "number" },
+        "check_out_lng": { "type": "number" },
+        "check_out_location_name": { "type": "string", "maxLength": 200 },
+        "check_out_distance_m": { "type": "number" },
+        "check_out_radius_status": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "employee_id", "tanggal", "createdAt", "updatedAt"]
+    },
+    "CompanyEvent": {
+      "title": "CompanyEvent",
+      "description": "Company event geofence and schedule definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama_event": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "deskripsi": { "type": "string", "maxLength": 1000 },
+        "tanggal": { "type": "string", "maxLength": 16 },
+        "jam_mulai": { "type": "string", "maxLength": 10 },
+        "jam_selesai": { "type": "string", "maxLength": 10 },
+        "nama_lokasi_event": { "type": "string", "maxLength": 200 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "radius_meter": { "type": "number" },
+        "toleransi_menit": { "type": "number" },
+        "status_event": { "type": "string", "enum": ["Aktif", "Selesai"] },
+        "participant_ids": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama_event", "deskripsi", "tanggal", "jam_mulai", "jam_selesai", "nama_lokasi_event", "latitude", "longitude", "radius_meter", "toleransi_menit", "status_event", "participant_ids", "created_by", "createdAt", "updatedAt"]
+    },
+    "EventAttendanceRecord": {
+      "title": "EventAttendanceRecord",
+      "description": "Event attendance check-in record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "event_id": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "employee_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tanggal": { "type": "string", "maxLength": 16 },
+        "check_in_time": { "type": "string", "maxLength": 16 },
+        "check_in_iso": { "type": "string", "maxLength": 40 },
+        "photo": { "type": "string", "maxLength": 250000 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "distance_m": { "type": "number" },
+        "radius_status": { "type": "string", "maxLength": 32 },
+        "time_status": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "event_id", "employee_id", "tanggal", "check_in_time", "check_in_iso", "photo", "lat", "lng", "distance_m", "radius_status", "time_status", "createdAt"]
+    },
+    "FieldReport": {
+      "title": "FieldReport",
+      "description": "Collaborative field activity or incident report with multi-recipient and threaded replies.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employee_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "manager_id": { "type": "string", "maxLength": 64 },
+        "recipient_ids": { "type": "array" },
+        "kategori": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "photo": { "type": "string", "maxLength": 250000 },
+        "photos": { "type": "array" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "tanggal": { "type": "string", "maxLength": 16 },
+        "waktu": { "type": "string", "maxLength": 16 },
+        "created_iso": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Belum Dibaca", "Sudah Ditinjau"] },
+        "resolution_status": { "type": "string", "enum": ["Terbuka", "Sedang Diproses", "Selesai"] },
+        "status_updated_by": { "type": "string", "maxLength": 120 },
+        "status_updated_at": { "type": "string", "maxLength": 40 },
+        "manager_note": { "type": "string", "maxLength": 1000 },
+        "reviewed_at": { "type": "string", "maxLength": 40 },
+        "replies": { "type": "array" },
+        "read_by_ids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "employee_id", "kategori", "title", "description", "photo", "lat", "lng", "tanggal", "waktu", "created_iso", "status", "resolution_status", "createdAt", "updatedAt"]
+    },
+    "TrackingGroup": {
+      "title": "TrackingGroup",
+      "description": "GPS tracking group and schedule windows.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama_group": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "deskripsi": { "type": "string", "maxLength": 500 },
+        "tipe_konteks": { "type": "string", "enum": ["attendance", "event"] },
+        "event_id": { "type": "string", "maxLength": 80 },
+        "member_ids": { "type": "array" },
+        "schedule_windows": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama_group", "deskripsi", "tipe_konteks", "member_ids", "schedule_windows", "updatedAt"]
+    },
+    "GpsTrackPoint": {
+      "title": "GpsTrackPoint",
+      "description": "Adaptive GPS coordinate point logged by active tracked employee.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employee_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "manager_id": { "type": "string", "maxLength": 64 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "tanggal": { "type": "string", "maxLength": 16 },
+        "waktu": { "type": "string", "maxLength": 16 },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "source": { "type": "string", "enum": ["attendance", "event"] },
+        "event_id": { "type": "string", "maxLength": 80 },
+        "out_of_schedule": { "type": "boolean" },
+        "schedule_label": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "employee_id", "latitude", "longitude", "accuracy", "tanggal", "waktu", "timestamp", "source", "createdAt"]
+    },
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Startup Firestore connection probe document.",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      }
+    }
+  },
+  "firestore": {
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/SystemStatus" },
+      "description": "System initialization status and adaptive GPS config documents."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRoleGrant" },
+      "description": "Trusted admin role mapping keyed by Firebase UID."
+    },
+    "/user_links/{uid}": {
+      "schema": { "$ref": "#/entities/UserLink" },
+      "description": "Firebase UID to HadirKu account link."
+    },
+    "/login_bindings/{lookupKey}": {
+      "schema": { "$ref": "#/entities/LoginBinding" },
+      "description": "Non-PII credential lookup bindings keyed by SHA-256 identifier hash."
+    },
+    "/admin_users/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin accounts."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/EmployeeDirectory" },
+      "description": "Non-PII employee directory."
+    },
+    "/employees_private/{employeeId}": {
+      "schema": { "$ref": "#/entities/EmployeePrivateInfo" },
+      "description": "Isolated employee PII (email and phone)."
+    },
+    "/levels/{levelId}": {
+      "schema": { "$ref": "#/entities/EmployeeLevel" },
+      "description": "Employee levels and tolerance rules."
+    },
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/LocationPoint" },
+      "description": "Geofence attendance locations."
+    },
+    "/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/ShiftDefinition" },
+      "description": "Shift definitions."
+    },
+    "/schedules/{employeeId}": {
+      "schema": { "$ref": "#/entities/EmployeeSchedule" },
+      "description": "Per-employee work schedules."
+    },
+    "/regular_attendances/{recordId}": {
+      "schema": { "$ref": "#/entities/RegularAttendanceRecord" },
+      "description": "Regular attendance logs."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CompanyEvent" },
+      "description": "Company events."
+    },
+    "/event_attendances/{recordId}": {
+      "schema": { "$ref": "#/entities/EventAttendanceRecord" },
+      "description": "Event attendance records."
+    },
+    "/field_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/FieldReport" },
+      "description": "Field activity and incident reports."
+    },
+    "/tracking_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/TrackingGroup" },
+      "description": "GPS tracking groups."
+    },
+    "/gps_tracks/{pointId}": {
+      "schema": { "$ref": "#/entities/GpsTrackPoint" },
+      "description": "Adaptive GPS track points."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionTest" },
+      "description": "Startup connection probe path."
+    }
+  }
+}
